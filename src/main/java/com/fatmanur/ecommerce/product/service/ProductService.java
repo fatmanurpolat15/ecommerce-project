@@ -65,10 +65,6 @@ public class ProductService {
         return productRepository.findAllByCategoryIdAndDeletedFalse(categoryId, pageable).map(this::toResponse);
     }
 
-    public Page<ProductResponse> getByCategoryIds(List<Long> categoryIds, Pageable pageable) {
-        return getAll(categoryIds, null, pageable);
-    }
-
     public Page<ProductResponse> searchByKeyword(String keyword, Pageable pageable) {
         return productRepository.findAllByNameContainingIgnoreCaseAndDeletedFalse(keyword, pageable).map(this::toResponse);
     }
@@ -79,10 +75,6 @@ public class ProductService {
             return productRepository.findAllByCategoryIdInAndPriceBetweenAndDeletedFalse(targetCategoryIds, minPrice, maxPrice, pageable).map(this::toResponse);
         }
         return productRepository.findAllByPriceBetweenAndDeletedFalse(minPrice, maxPrice, pageable).map(this::toResponse);
-    }
-
-    public Page<ProductResponse> getByPriceRange(BigDecimal minPrice, BigDecimal maxPrice, List<Long> categoryIds, Pageable pageable) {
-        return getByPriceRange(minPrice, maxPrice, categoryIds, null, pageable);
     }
 
     private List<Long> resolveCategoryIds(List<Long> categoryIds, Long categoryId) {
