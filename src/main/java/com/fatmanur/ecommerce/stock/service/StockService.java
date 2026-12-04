@@ -26,9 +26,14 @@ public class StockService {
 
     @Cacheable(value = "stocks", key = "#productId")
     public StockResponse getByProductId(Long productId) {
-        Inventory inventory = inventoryRepository.findByProductId(productId)
-                .orElseThrow(() -> new StockNotFoundException("Stock not found for product: " + productId));
-        return toResponse(inventory);
+        return inventoryRepository.findByProductId(productId)
+                .map(this::toResponse)
+                .orElseGet(() -> {
+                    if (productRepository.existsByIdAndDeletedFalse(productId)) {
+                        return new StockResponse(null, productId, 0, 0);
+                    }
+                    throw new StockNotFoundException("Stock not found for product: " + productId);
+                });
     }
 
     @CacheEvict(value = "stocks", key = "#productId")

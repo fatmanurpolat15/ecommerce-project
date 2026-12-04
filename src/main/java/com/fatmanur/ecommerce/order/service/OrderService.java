@@ -30,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ public class OrderService {
                 .orderNumber(generateOrderNumber())
                 .userAddress(address)
                 .status(OrderStatus.CREATED)
-                .totalPrice(BigDecimal.valueOf(cart.totalPrice()))
+                .totalPrice(cart.totalPrice().setScale(2, RoundingMode.HALF_UP))
                 .paymentDeadline(LocalDateTime.now().plusMinutes(paymentWindowMinutes))
                 .build();
 
@@ -100,7 +101,7 @@ public class OrderService {
                     .order(order)
                     .product(product)
                     .productName(cartItem.name())
-                    .price(BigDecimal.valueOf(cartItem.price()))
+                    .price(cartItem.price().setScale(2, RoundingMode.HALF_UP))
                     .quantity(cartItem.quantity())
                     .build();
 
@@ -196,7 +197,9 @@ public class OrderService {
                         item.getProductName(),
                         item.getPrice(),
                         item.getQuantity(),
-                        item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()))
+                        item.getPrice()
+                                .multiply(BigDecimal.valueOf(item.getQuantity()))
+                                .setScale(2, RoundingMode.HALF_UP)
                 ))
                 .toList();
         List<OrderResponse.StatusTimeLineItem> statusTimeline = order.getStatusHistory().stream()
