@@ -13,6 +13,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     Optional<Product> findByIdAndDeletedFalse(Long id);
 
+    boolean existsByIdAndDeletedFalse(Long id);
+
     Page<Product> findAllByDeletedFalse(Pageable pageable);
 
     Page<Product> findAllByCategoryIdAndDeletedFalse(Long categoryId, Pageable pageable);

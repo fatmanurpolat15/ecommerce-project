@@ -1,10 +1,10 @@
 package com.fatmanur.ecommerce.cart.dto;
 
-public record CartItem (
+import java.math.BigDecimal;
 
-    Long productId,
-    String name,
-    double price,
-    int quantity
-
+public record CartItem(
+        Long productId,
+        String name,
+        BigDecimal price,
+        int quantity
 ) {}
