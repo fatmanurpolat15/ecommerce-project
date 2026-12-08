@@ -1,10 +1,9 @@
 package com.fatmanur.ecommerce.order.controller;
 
-import com.fatmanur.ecommerce.auth.exception.UserNotFoundException;
 import com.fatmanur.ecommerce.order.dto.OrderResponse;
 import com.fatmanur.ecommerce.order.dto.OrderStatusUpdateRequest;
 import com.fatmanur.ecommerce.order.service.OrderService;
-import com.fatmanur.ecommerce.user.repository.UserRepository;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,53 +19,44 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
-    private final UserRepository userRepository;
 
     @PostMapping("/checkout")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<OrderResponse> checkout(@AuthenticationPrincipal UserDetails user) {
-        Long userId = getUserId(user);
-        return ResponseEntity.ok(orderService.checkout(userId));
+        return ResponseEntity.ok(orderService.checkout(user.getUsername()));
     }
 
     @GetMapping
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<List<OrderResponse>> getOrders(@AuthenticationPrincipal UserDetails user) {
-        Long userId = getUserId(user);
-        return ResponseEntity.ok(orderService.getOrders(userId));
+        return ResponseEntity.ok(orderService.getOrders(user.getUsername()));
     }
 
     @GetMapping("/{orderId}")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<OrderResponse> getOrder(@AuthenticationPrincipal UserDetails user,
                                                    @PathVariable Long orderId) {
-        Long userId = getUserId(user);
-        return ResponseEntity.ok(orderService.getOrder(userId, orderId));
-    }
-
-    private Long getUserId(UserDetails user) {
-        String email = user.getUsername();
-        return userRepository.findByEmailAndDeletedFalse(email)
-                .orElseThrow(() -> new UserNotFoundException("User not found"))
-                .getId();
+        return ResponseEntity.ok(orderService.getOrder(user.getUsername(), orderId));
     }
 
     @PatchMapping("/{orderId}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<OrderResponse> updateOrderStatus(@PathVariable Long orderId,
-                                                           @RequestBody OrderStatusUpdateRequest request) {
+                                                           @Valid @RequestBody OrderStatusUpdateRequest request) {
         return ResponseEntity.ok(orderService.updateOrderStatus(orderId, request.status()));
     }
 
     @PatchMapping("/{orderId}/cancel")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<OrderResponse> cancelOrder(@AuthenticationPrincipal UserDetails user,
                                                      @PathVariable Long orderId) {
-        Long userId = getUserId(user);
-        return ResponseEntity.ok(orderService.cancelOrder(userId, orderId));
+        return ResponseEntity.ok(orderService.cancelOrder(user.getUsername(), orderId));
     }
 
     @PostMapping("/{orderId}/retry-payment")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<OrderResponse> retryPayment(@AuthenticationPrincipal UserDetails user,
                                                       @PathVariable Long orderId) {
-        Long userId = getUserId(user);
-        return ResponseEntity.ok(orderService.retryPayment(userId, orderId));
+        return ResponseEntity.ok(orderService.retryPayment(user.getUsername(), orderId));
     }
-
 }

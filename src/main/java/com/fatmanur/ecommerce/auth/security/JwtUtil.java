@@ -1,6 +1,7 @@
 package com.fatmanur.ecommerce.auth.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -35,14 +36,23 @@ public class JwtUtil {
     }
 
     public String extractEmail(String token) {
-        return extractClaims(token).getSubject();
+        Claims claims = extractClaims(token);
+        if (claims.getExpiration() == null || claims.getExpiration().before(new Date())) {
+            throw new IllegalArgumentException("Token missing or expired expiration claim");
+        }
+        return claims.getSubject();
     }
 
     public boolean isTokenValid(String token) {
-        return !extractClaims(token).getExpiration().before(new Date());
+        try {
+            Claims claims = extractClaims(token);
+            return claims.getExpiration() != null && !claims.getExpiration().before(new Date());
+        } catch (JwtException | IllegalArgumentException ex) {
+            return false;
+        }
     }
 
-    private Claims extractClaims(String token) {
+    public Claims extractClaims(String token) {
         return Jwts.parser()
                 .verifyWith(key)
                 .build()

@@ -30,8 +30,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -61,6 +63,11 @@ public class OrderService {
     );
 
     @Transactional
+    public OrderResponse checkout(String userEmail) {
+        return checkout(resolveUserId(userEmail));
+    }
+
+    @Transactional
     public OrderResponse checkout(Long userId) {
         User user = userRepository.findByIdAndDeletedFalse(userId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
@@ -87,7 +94,7 @@ public class OrderService {
                 .orderNumber(generateOrderNumber())
                 .userAddress(address)
                 .status(OrderStatus.CREATED)
-                .totalPrice(BigDecimal.valueOf(cart.totalPrice()))
+                .totalPrice(cart.totalPrice().setScale(2, RoundingMode.HALF_UP))
                 .paymentDeadline(LocalDateTime.now().plusMinutes(paymentWindowMinutes))
                 .build();
 
@@ -100,7 +107,7 @@ public class OrderService {
                     .order(order)
                     .product(product)
                     .productName(cartItem.name())
-                    .price(BigDecimal.valueOf(cartItem.price()))
+                    .price(cartItem.price().setScale(2, RoundingMode.HALF_UP))
                     .quantity(cartItem.quantity())
                     .build();
 
@@ -113,11 +120,19 @@ public class OrderService {
         return toResponse(savedOrder);
     }
 
+    public List<OrderResponse> getOrders(String userEmail) {
+        return getOrders(resolveUserId(userEmail));
+    }
+
     public List<OrderResponse> getOrders(Long userId) {
         return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public OrderResponse getOrder(String userEmail, Long orderId) {
+        return getOrder(resolveUserId(userEmail), orderId);
     }
 
     public OrderResponse getOrder(Long userId, Long orderId) {
@@ -146,6 +161,11 @@ public class OrderService {
         order.setStatus(newStatus);
 
         return toResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse cancelOrder(String userEmail, Long orderId) {
+        return cancelOrder(resolveUserId(userEmail), orderId);
     }
 
     @Transactional
@@ -196,7 +216,9 @@ public class OrderService {
                         item.getProductName(),
                         item.getPrice(),
                         item.getQuantity(),
-                        item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()))
+                        item.getPrice()
+                                .multiply(BigDecimal.valueOf(item.getQuantity()))
+                                .setScale(2, RoundingMode.HALF_UP)
                 ))
                 .toList();
         List<OrderResponse.StatusTimeLineItem> statusTimeline = order.getStatusHistory().stream()
@@ -218,6 +240,11 @@ public class OrderService {
                 order.getPaymentDeadline(),
                 statusTimeline
         );
+    }
+
+    @Transactional
+    public OrderResponse retryPayment(String userEmail, Long orderId) {
+        return retryPayment(resolveUserId(userEmail), orderId);
     }
 
     @Transactional
@@ -250,6 +277,13 @@ public class OrderService {
         transactionService.requestPayment(order);
 
         return toResponse(order);
+    }
+
+    private Long resolveUserId(String userEmail) {
+        String normalizedEmail = userEmail == null ? null : userEmail.trim().toLowerCase(Locale.ROOT);
+        return userRepository.findByEmailAndDeletedFalse(normalizedEmail)
+                .orElseThrow(() -> new UserNotFoundException("User not found"))
+                .getId();
     }
 
     private String generateOrderNumber() {

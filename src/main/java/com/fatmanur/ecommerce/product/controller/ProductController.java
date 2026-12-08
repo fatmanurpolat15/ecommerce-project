@@ -4,11 +4,8 @@ import com.fatmanur.ecommerce.product.dto.ProductRequest;
 import com.fatmanur.ecommerce.product.dto.ProductResponse;
 import com.fatmanur.ecommerce.product.service.ProductService;
 import jakarta.validation.Valid;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -18,7 +15,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("${api.base-uri}/products")
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class ProductController {
     private final ProductService productService;
 
@@ -30,12 +27,16 @@ public class ProductController {
 
     @GetMapping
     public ResponseEntity<Page<ProductResponse>> getAll(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) List<Long> categoryIds,
             @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
-        return ResponseEntity.ok(productService.getAll(categoryIds, categoryId, pageable));
+            @RequestParam(defaultValue = "12") int size) {
+        return ResponseEntity.ok(productService.getProducts(
+                q, keyword, categoryIds, categoryId, minPrice, maxPrice, page, size));
     }
 
     @GetMapping("/{id}")
@@ -48,8 +49,7 @@ public class ProductController {
             @PathVariable Long categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
-        return ResponseEntity.ok(productService.getByCategoryId(categoryId, pageable));
+        return ResponseEntity.ok(productService.getByCategoryId(categoryId, page, size));
     }
 
     @GetMapping("/search")
@@ -57,8 +57,7 @@ public class ProductController {
             @RequestParam String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
-        return ResponseEntity.ok(productService.searchByKeyword(keyword, pageable));
+        return ResponseEntity.ok(productService.searchByKeyword(keyword, page, size));
     }
 
     @GetMapping("/price")
@@ -69,8 +68,8 @@ public class ProductController {
             @RequestParam(required = false) Long categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").descending());
-        return ResponseEntity.ok(productService.getByPriceRange(minPrice, maxPrice, categoryIds, categoryId, pageable));
+        return ResponseEntity.ok(productService.getByPriceRange(
+                minPrice, maxPrice, categoryIds, categoryId, page, size));
     }
 
     @PutMapping("/{id}")
@@ -81,9 +80,9 @@ public class ProductController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<String> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
         productService.delete(id);
-        return ResponseEntity.ok("Product deleted successfully");
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/active")

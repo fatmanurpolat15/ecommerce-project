@@ -1,8 +1,9 @@
 package com.fatmanur.ecommerce.cart.dto;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 public record CartResponse(
-    Map<Long, CartItem> items,
-    double totalPrice
+        Map<Long, CartItem> items,
+        BigDecimal totalPrice
 ) {}
