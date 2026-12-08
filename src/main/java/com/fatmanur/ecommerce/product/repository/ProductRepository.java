@@ -3,27 +3,20 @@ package com.fatmanur.ecommerce.product.repository;
 import com.fatmanur.ecommerce.product.entity.Product;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
-import java.math.BigDecimal;
-import java.util.List;
 import java.util.Optional;
 
-public interface ProductRepository extends JpaRepository<Product, Long> {
+public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
 
     Optional<Product> findByIdAndDeletedFalse(Long id);
 
     boolean existsByIdAndDeletedFalse(Long id);
 
-    Page<Product> findAllByDeletedFalse(Pageable pageable);
-
-    Page<Product> findAllByCategoryIdAndDeletedFalse(Long categoryId, Pageable pageable);
-
-    Page<Product> findAllByCategoryIdInAndDeletedFalse(List<Long> categoryIds, Pageable pageable);
-
-    Page<Product> findAllByNameContainingIgnoreCaseAndDeletedFalse(String keyword, Pageable pageable);
-
-    Page<Product> findAllByPriceBetweenAndDeletedFalse(BigDecimal minPrice, BigDecimal maxPrice, Pageable pageable);
-
-    Page<Product> findAllByCategoryIdInAndPriceBetweenAndDeletedFalse(List<Long> categoryIds, BigDecimal minPrice, BigDecimal maxPrice, Pageable pageable);
+    @Override
+    @EntityGraph(attributePaths = "category")
+    Page<Product> findAll(Specification<Product> spec, Pageable pageable);
 }

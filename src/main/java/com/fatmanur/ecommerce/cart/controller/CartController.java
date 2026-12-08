@@ -43,6 +43,6 @@ public class CartController {
     public ResponseEntity<Void> removeItem(@AuthenticationPrincipal UserDetails user,
                                            @PathVariable Long productId) {
         cartService.removeItem(user.getUsername(), productId);
-        return ResponseEntity.ok().build();
+        return ResponseEntity.noContent().build();
     }
 }

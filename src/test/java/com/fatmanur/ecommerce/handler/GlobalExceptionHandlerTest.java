@@ -1,14 +1,22 @@
 package com.fatmanur.ecommerce.handler;
 
+import com.fatmanur.ecommerce.auth.controller.AuthController;
+import com.fatmanur.ecommerce.auth.dto.ErrorResponse;
+import com.fatmanur.ecommerce.auth.exception.AdminDeactivationNotAllowedException;
 import com.fatmanur.ecommerce.auth.security.CustomUserDetailsService;
 import com.fatmanur.ecommerce.auth.security.JwtAuthenticationFilter;
 import com.fatmanur.ecommerce.auth.security.JwtUtil;
+import com.fatmanur.ecommerce.auth.security.RestAccessDeniedHandler;
+import com.fatmanur.ecommerce.auth.security.RestAuthenticationEntryPoint;
 import com.fatmanur.ecommerce.auth.security.SecurityConfig;
+import com.fatmanur.ecommerce.auth.service.AuthService;
+import com.fatmanur.ecommerce.auth.service.CookieService;
 import com.fatmanur.ecommerce.cart.controller.CartController;
 import com.fatmanur.ecommerce.cart.dto.AddToCartRequest;
 import com.fatmanur.ecommerce.cart.exception.CartQuantityLimitException;
 import com.fatmanur.ecommerce.cart.service.CartService;
 import com.fatmanur.ecommerce.product.controller.ProductController;
+import com.fatmanur.ecommerce.product.exception.InvalidCatalogQueryException;
 import com.fatmanur.ecommerce.product.exception.ProductNotFoundException;
 import com.fatmanur.ecommerce.product.service.ProductService;
 import com.fatmanur.ecommerce.stock.exception.InsufficientStockException;
@@ -18,23 +26,37 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(controllers = {ProductController.class, CartController.class})
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class, GlobalExceptionHandler.class})
+@WebMvcTest(controllers = {ProductController.class, CartController.class, AuthController.class})
+@Import({
+        SecurityConfig.class,
+        JwtAuthenticationFilter.class,
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class,
+        GlobalExceptionHandler.class
+})
 class GlobalExceptionHandlerTest {
 
     @Autowired
@@ -45,6 +67,12 @@ class GlobalExceptionHandlerTest {
 
     @MockitoBean
     private CartService cartService;
+
+    @MockitoBean
+    private AuthService authService;
+
+    @MockitoBean
+    private CookieService cookieService;
 
     @MockitoBean
     private JwtUtil jwtUtil;
@@ -141,5 +169,65 @@ class GlobalExceptionHandlerTest {
 
         String body = result.getResponse().getContentAsString();
         assertFalse(body.contains(sensitiveInternalDetail), "500 response must not leak raw IllegalArgumentException message");
+    }
+
+    @Test
+    @WithMockUser(username = "admin@example.com", roles = "ADMIN")
+    @DisplayName("AdminDeactivationNotAllowedException returns 409 Conflict ErrorResponse")
+    void adminDeactivationNotAllowed_returns409ErrorResponse() throws Exception {
+        doThrow(new AdminDeactivationNotAllowedException("Cannot deactivate the last active administrator"))
+                .when(authService).deleteUser(1L, "admin@example.com");
+
+        mockMvc.perform(delete("/api/v1/auth/users/1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Cannot deactivate the last active administrator"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @DisplayName("InvalidCatalogQueryException returns 400 Bad Request ErrorResponse")
+    void invalidCatalogQuery_returns400ErrorResponse() throws Exception {
+        when(productService.getProducts(any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenThrow(new InvalidCatalogQueryException("Minimum price cannot be greater than maximum price"));
+
+        mockMvc.perform(get("/api/v1/products")
+                        .param("minPrice", "500")
+                        .param("maxPrice", "100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Minimum price cannot be greater than maximum price"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @DisplayName("MissingServletRequestParameterException on /products/search and /products/price returns 400 ErrorResponse")
+    void missingRequestParam_returns400ErrorResponse() throws Exception {
+        mockMvc.perform(get("/api/v1/products/search"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Missing required parameter: keyword"))
+                .andExpect(jsonPath("$.timestamp").exists());
+
+        mockMvc.perform(get("/api/v1/products/price").param("minPrice", "10"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Missing required parameter: maxPrice"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @DisplayName("HandlerMethodValidationException maps to standardized 400 Bad Request ErrorResponse")
+    void handlerMethodValidation_returns400ErrorResponse() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        HandlerMethodValidationException ex = mock(HandlerMethodValidationException.class);
+
+        ResponseEntity<ErrorResponse> response = handler.handleMethodValidation(ex);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(400, response.getBody().status());
+        assertEquals("Invalid request parameters", response.getBody().message());
+        assertNotNull(response.getBody().timestamp());
     }
 }

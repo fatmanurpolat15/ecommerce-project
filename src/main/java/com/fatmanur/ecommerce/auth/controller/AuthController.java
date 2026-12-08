@@ -7,11 +7,9 @@ import com.fatmanur.ecommerce.auth.dto.RefreshResponse;
 import com.fatmanur.ecommerce.auth.dto.RegisterRequest;
 import com.fatmanur.ecommerce.auth.dto.UserResponse;
 import com.fatmanur.ecommerce.auth.exception.InvalidCredentialsException;
-import com.fatmanur.ecommerce.auth.exception.UserNotFoundException;
 import com.fatmanur.ecommerce.auth.service.AuthService;
 import com.fatmanur.ecommerce.auth.service.CookieService;
-import com.fatmanur.ecommerce.user.entity.User;
-import com.fatmanur.ecommerce.user.repository.UserRepository;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -33,7 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
-    private final UserRepository userRepository;
     private final CookieService cookieService;
 
     @PostMapping("/register")
@@ -79,15 +76,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<UserResponse> me(Authentication authentication) {
-        User user = userRepository.findByEmailAndDeletedFalse(authentication.getName())
-                .orElseThrow(() -> new UserNotFoundException("User not found"));
-
-        return ResponseEntity.ok(new UserResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getName(),
-                user.getRole()
-        ));
+        return ResponseEntity.ok(authService.getCurrentUser(authentication.getName()));
     }
 
     @GetMapping("/admin/dashboard")
@@ -96,11 +85,18 @@ public class AuthController {
         return ResponseEntity.ok("Welcome to admin dashboard");
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/users/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<String> deleteUser(@PathVariable Long id) {
-        authService.deleteUser(id);
-        return ResponseEntity.ok("User deleted successfully");
+    public ResponseEntity<Void> deleteUser(@PathVariable Long id, Authentication authentication) {
+        authService.deleteUser(id, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(hidden = true)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteUserLegacy(@PathVariable Long id, Authentication authentication) {
+        return deleteUser(id, authentication);
     }
 }
 

@@ -3,6 +3,8 @@ package com.fatmanur.ecommerce.cart.controller;
 import com.fatmanur.ecommerce.auth.security.CustomUserDetailsService;
 import com.fatmanur.ecommerce.auth.security.JwtAuthenticationFilter;
 import com.fatmanur.ecommerce.auth.security.JwtUtil;
+import com.fatmanur.ecommerce.auth.security.RestAccessDeniedHandler;
+import com.fatmanur.ecommerce.auth.security.RestAuthenticationEntryPoint;
 import com.fatmanur.ecommerce.auth.security.SecurityConfig;
 import com.fatmanur.ecommerce.cart.dto.AddToCartRequest;
 import com.fatmanur.ecommerce.cart.dto.CartResponse;
@@ -30,7 +32,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(CartController.class)
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class, GlobalExceptionHandler.class})
+@Import({
+        SecurityConfig.class,
+        JwtAuthenticationFilter.class,
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class,
+        GlobalExceptionHandler.class
+})
 class CartControllerTest {
 
     @Autowired
@@ -154,14 +162,29 @@ class CartControllerTest {
     }
 
     @Test
-    @DisplayName("Unauthenticated request to POST /api/v1/cart/items is rejected with 4xx")
-    void addItem_unauthenticated_returns4xx() throws Exception {
+    @WithMockUser(username = "customer@example.com", roles = "CUSTOMER")
+    @DisplayName("DELETE /api/v1/cart/items/{productId} returns 204 No Content with empty body for CUSTOMER")
+    void removeItem_customerRole_returns204NoContent() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/cart/items/1"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(cartService).removeItem("customer@example.com", 1L);
+    }
+
+    @Test
+    @DisplayName("Unauthenticated request to POST /api/v1/cart/items is rejected with 401 JSON ErrorResponse")
+    void addItem_unauthenticated_returns401ErrorResponse() throws Exception {
         mockMvc.perform(post("/api/v1/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "productId": 1, "quantity": 2 }
                                 """))
-                .andExpect(status().is4xxClientError());
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Authentication required"))
+                .andExpect(jsonPath("$.timestamp").exists());
 
         verifyNoInteractions(cartService);
     }

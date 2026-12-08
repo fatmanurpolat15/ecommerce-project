@@ -33,6 +33,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -60,6 +61,11 @@ public class OrderService {
             OrderStatus.PAYMENT_FAILED, Set.of(OrderStatus.CANCELLED),
             OrderStatus.CANCELLED, Set.of()
     );
+
+    @Transactional
+    public OrderResponse checkout(String userEmail) {
+        return checkout(resolveUserId(userEmail));
+    }
 
     @Transactional
     public OrderResponse checkout(Long userId) {
@@ -114,11 +120,19 @@ public class OrderService {
         return toResponse(savedOrder);
     }
 
+    public List<OrderResponse> getOrders(String userEmail) {
+        return getOrders(resolveUserId(userEmail));
+    }
+
     public List<OrderResponse> getOrders(Long userId) {
         return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public OrderResponse getOrder(String userEmail, Long orderId) {
+        return getOrder(resolveUserId(userEmail), orderId);
     }
 
     public OrderResponse getOrder(Long userId, Long orderId) {
@@ -147,6 +161,11 @@ public class OrderService {
         order.setStatus(newStatus);
 
         return toResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse cancelOrder(String userEmail, Long orderId) {
+        return cancelOrder(resolveUserId(userEmail), orderId);
     }
 
     @Transactional
@@ -224,6 +243,11 @@ public class OrderService {
     }
 
     @Transactional
+    public OrderResponse retryPayment(String userEmail, Long orderId) {
+        return retryPayment(resolveUserId(userEmail), orderId);
+    }
+
+    @Transactional
     public OrderResponse retryPayment(Long userId , Long orderId) {
         Order order = orderRepository.findByIdAndUserId(orderId, userId)
                 .orElseThrow(() -> new OrderNotFoundException("Order not found"));
@@ -253,6 +277,13 @@ public class OrderService {
         transactionService.requestPayment(order);
 
         return toResponse(order);
+    }
+
+    private Long resolveUserId(String userEmail) {
+        String normalizedEmail = userEmail == null ? null : userEmail.trim().toLowerCase(Locale.ROOT);
+        return userRepository.findByEmailAndDeletedFalse(normalizedEmail)
+                .orElseThrow(() -> new UserNotFoundException("User not found"))
+                .getId();
     }
 
     private String generateOrderNumber() {

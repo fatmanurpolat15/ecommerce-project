@@ -18,6 +18,7 @@ import java.util.List;
 public class CategoryService {
     private final CategoryRepository categoryRepository;
 
+    @CacheEvict(value = "categories", allEntries = true)
     public CategoryResponse create(CategoryRequest request) {
         if (categoryRepository.existsByName(request.name())) {
             throw new CategoryAlreadyExistsException("Category name already exists");
@@ -44,7 +45,7 @@ public class CategoryService {
         return toResponse(category);
     }
 
-    @CacheEvict(value = "categories", key = "#id")
+    @CacheEvict(value = "categories", allEntries = true)
     public CategoryResponse update(Long id, CategoryRequest request) {
         Category category = categoryRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
@@ -54,7 +55,7 @@ public class CategoryService {
         return toResponse(updated);
     }
 
-    @CacheEvict(value = "categories", key = "#id")
+    @CacheEvict(value = "categories", allEntries = true)
     public void delete(Long id) {
         Category category = categoryRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
