@@ -11,5 +11,8 @@ public record ProductResponse(
         String currency,
         String imageUrl,
         String categoryName,
-        Boolean active
-) implements Serializable {}
+        Boolean active,
+        int availableQuantity
+) implements Serializable {
+    private static final long serialVersionUID = 2L;
+}

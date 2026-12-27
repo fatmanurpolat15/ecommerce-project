@@ -3,13 +3,16 @@ package com.fatmanur.ecommerce.auth.service;
 import com.fatmanur.ecommerce.auth.dto.AuthSession;
 import com.fatmanur.ecommerce.auth.dto.LoginRequest;
 import com.fatmanur.ecommerce.auth.dto.RegisterRequest;
+import com.fatmanur.ecommerce.auth.dto.UserResponse;
 import com.fatmanur.ecommerce.auth.entity.RefreshToken;
+import com.fatmanur.ecommerce.auth.exception.AdminDeactivationNotAllowedException;
 import com.fatmanur.ecommerce.auth.exception.EmailAlreadyExistsException;
 import com.fatmanur.ecommerce.auth.exception.InvalidCredentialsException;
 import com.fatmanur.ecommerce.auth.exception.UserNotFoundException;
 import com.fatmanur.ecommerce.auth.repository.RefreshTokenRepository;
 import com.fatmanur.ecommerce.auth.security.JwtUtil;
 import com.fatmanur.ecommerce.user.entity.User;
+import com.fatmanur.ecommerce.user.enums.Role;
 import com.fatmanur.ecommerce.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +26,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -39,14 +43,17 @@ public class AuthService {
     private long refreshTokenExpirationMs;
 
     public void register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.email())) {
+        String normalizedEmail = normalizeEmail(request.email());
+        String trimmedName = request.name() == null ? null : request.name().trim();
+
+        if (userRepository.existsByEmail(normalizedEmail)) {
             throw new EmailAlreadyExistsException("Email already registered");
         }
 
         User user = User.builder()
-                .email(request.email())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(request.password()))
-                .name(request.name())
+                .name(trimmedName)
                 .build();
 
         userRepository.save(user);
@@ -54,7 +61,8 @@ public class AuthService {
 
     @Transactional
     public AuthSession login(LoginRequest request) {
-        User user = userRepository.findByEmailAndDeletedFalse(request.email())
+        String normalizedEmail = normalizeEmail(request.email());
+        User user = userRepository.findByEmailAndDeletedFalse(normalizedEmail)
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
 
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
@@ -75,10 +83,30 @@ public class AuthService {
             throw new InvalidCredentialsException("Refresh token expired");
         }
 
+        User user = refreshToken.getUser();
+        if (user.isDeleted()) {
+            refreshToken.setRevoked(true);
+            throw new InvalidCredentialsException("Invalid or expired refresh token");
+        }
+
         // Token rotation: eski token tekrar kullanılamaz.
         refreshToken.setRevoked(true);
 
-        return createSession(refreshToken.getUser());
+        return createSession(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse getCurrentUser(String email) {
+        String normalizedEmail = normalizeEmail(email);
+        User user = userRepository.findByEmailAndDeletedFalse(normalizedEmail)
+                .orElseThrow(() -> new InvalidCredentialsException("Authentication required"));
+
+        return new UserResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getName(),
+                user.getRole()
+        );
     }
 
     @Transactional
@@ -93,14 +121,38 @@ public class AuthService {
     }
 
     @Transactional
-    public void deleteUser(Long id) {
-        User user = userRepository.findByIdAndDeletedFalse(id)
+    public void deleteUser(Long targetUserId, String actingAdminEmail) {
+        User target = userRepository.findByIdAndDeletedFalse(targetUserId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        refreshTokenRepository.findAllByUserIdAndRevokedFalse(user.getId())
+        String normalizedActingEmail = normalizeEmail(actingAdminEmail);
+        boolean isSelf = normalizedActingEmail != null
+                && target.getEmail() != null
+                && target.getEmail().equalsIgnoreCase(normalizedActingEmail);
+
+        if (!isSelf && normalizedActingEmail != null) {
+            isSelf = userRepository.findByEmailAndDeletedFalse(normalizedActingEmail)
+                    .map(actingAdmin -> target.getId() != null && target.getId().equals(actingAdmin.getId()))
+                    .orElse(false);
+        }
+
+        if (isSelf) {
+            throw new AdminDeactivationNotAllowedException("Administrators cannot deactivate their own account");
+        }
+
+        if (target.getRole() == Role.ADMIN && userRepository.countByRoleAndDeletedFalse(Role.ADMIN) <= 1) {
+            throw new AdminDeactivationNotAllowedException("Cannot deactivate the last active administrator");
+        }
+
+        refreshTokenRepository.findAllByUserIdAndRevokedFalse(target.getId())
                 .forEach(token -> token.setRevoked(true));
 
-        user.setDeleted(true);
+        target.setDeleted(true);
+        userRepository.save(target);
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
     }
 
     private AuthSession createSession(User user) {

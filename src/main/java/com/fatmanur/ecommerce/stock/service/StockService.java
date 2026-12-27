@@ -14,6 +14,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -26,14 +27,21 @@ public class StockService {
 
     @Cacheable(value = "stocks", key = "#productId")
     public StockResponse getByProductId(Long productId) {
-        Inventory inventory = inventoryRepository.findByProductId(productId)
-                .orElseThrow(() -> new StockNotFoundException("Stock not found for product: " + productId));
-        return toResponse(inventory);
+        if (!productRepository.existsByIdAndDeletedFalse(productId)) {
+            throw new StockNotFoundException("Stock not found for product: " + productId);
+        }
+        return inventoryRepository.findByProductId(productId)
+                .map(this::toResponse)
+                .orElseGet(() -> new StockResponse(null, productId, 0, 0));
     }
 
-    @CacheEvict(value = "stocks", key = "#productId")
+    @Caching(evict = {
+            @CacheEvict(value = "stocks", key = "#productId"),
+            @CacheEvict(value = "products", key = "#productId")
+    })
+    @Transactional
     public StockResponse adjust(Long productId, StockRequest request) {
-        Product product = productRepository.findById(productId)
+        Product product = productRepository.findByIdAndDeletedFalse(productId)
                 .orElseThrow(() -> new ProductNotFoundException("Product not found: " + productId));
 
         Inventory inventory = inventoryRepository.findByProductId(productId)
@@ -57,7 +65,11 @@ public class StockService {
                 inventory.getReservedQuantity()
         );
     }
-    @CacheEvict(value = "stocks", key = "#productId")
+
+    @Caching(evict = {
+            @CacheEvict(value = "stocks", key = "#productId"),
+            @CacheEvict(value = "products", key = "#productId")
+    })
     @Transactional
     public void reserveStock(Long productId, int quantity) {
         Inventory inventory = inventoryRepository.findByProductId(productId)
@@ -72,7 +84,10 @@ public class StockService {
         inventoryRepository.save(inventory);
     }
 
-    @CacheEvict(value = "stocks", key = "#productId")
+    @Caching(evict = {
+            @CacheEvict(value = "stocks", key = "#productId"),
+            @CacheEvict(value = "products", key = "#productId")
+    })
     @Transactional
     public void consumeStock(Long productId, int quantity) {
         Inventory inventory = inventoryRepository.findByProductId(productId)
@@ -88,7 +103,10 @@ public class StockService {
         inventoryRepository.save(inventory);
     }
 
-    @CacheEvict(value = "stocks", key = "#productId")
+    @Caching(evict = {
+            @CacheEvict(value = "stocks", key = "#productId"),
+            @CacheEvict(value = "products", key = "#productId")
+    })
     @Transactional
     public void releaseStock(Long productId, int quantity) {
         Inventory inventory = inventoryRepository.findByProductId(productId)
@@ -103,7 +121,10 @@ public class StockService {
         inventoryRepository.save(inventory);
     }
 
-    @CacheEvict(value = "stocks", key = "#productId")
+    @Caching(evict = {
+            @CacheEvict(value = "stocks", key = "#productId"),
+            @CacheEvict(value = "products", key = "#productId")
+    })
     @Transactional
     public void reverseConsumeStock(Long productId, int quantity) {
         Inventory inventory = inventoryRepository.findByProductId(productId)

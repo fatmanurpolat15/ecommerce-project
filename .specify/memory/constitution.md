@@ -1,18 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: Template (unratified) -> 1.0.0
-- Modified principles: N/A (initial ratification from constitution-template)
-- Added principles:
-  - I. Layered Modular Architecture & DTO-Only Controller Boundary (NON-NEGOTIABLE)
-  - II. Exact Monetary Precision (NON-NEGOTIABLE)
-  - III. Transactional Integrity, Concurrency Safety & Idempotency (NON-NEGOTIABLE)
-  - IV. Zero PII, Secret & Token Exposure in Logs and Errors (NON-NEGOTIABLE)
-  - V. Explicit REST API Contracts & Standardized Errors
-  - VI. Mandatory Automated Testing for Critical Business Rules (NON-NEGOTIABLE)
-- Added sections:
-  - Technology Stack & Persistence Constraints
-  - Development Workflow & Quality Gates
-- Removed sections: None (all template placeholders replaced)
+- Version change: 1.1.0 -> 1.1.1
+- Modified principles:
+  - I. Layered Modular Architecture & DTO-Only Controller Boundary (NON-NEGOTIABLE) — explicitly codified zero direct Repository dependency in Controllers (all data access exclusively through Service layer)
+- Modified sections:
+  - Development Workflow & Quality Gates (removed resolved `OrderController` & `AddressController` direct `UserRepository` debt from Legacy Deviation Remediation)
+- Added sections: None
+- Removed sections: None
 - Deferred TODOs: None
 -->
 
@@ -33,11 +27,14 @@ The application MUST preserve its feature-sliced modular monolith package struct
   annotated with Jakarta Bean Validation constraints (`@Valid`, `@NotNull`, `@NotBlank`,
   `@Positive`, `@DecimalMin`, etc.), with entity-to-DTO mapping performed explicitly inside the
   service or dedicated mapper layer.
-- Controllers MUST delegate business logic and persistence lookups to services and MUST NOT inject
-  Spring Data JPA repositories directly.
-- Rationale: Strict DTO boundaries prevent mass-assignment vulnerabilities, lazy-loading
-  serialization failures, and accidental schema leakage while keeping domain entities free to
-  evolve independently of external REST contracts.
+- **Thin Controller & Strict Layer Isolation**: Controllers MUST remain thin HTTP adapters
+  responsible ONLY for HTTP routing, `@Valid` input validation, `@PreAuthorize` authorization,
+  and returning the appropriate HTTP status/DTO response. Controller classes MUST NEVER depend
+  directly on the Repository layer; all data access, parameter normalization, query-alias
+  resolution, and business logic MUST be performed exclusively through the Service layer.
+- Rationale: Strict DTO boundaries and thin controllers prevent mass-assignment vulnerabilities,
+  lazy-loading serialization failures, and accidental schema leakage while keeping business rules
+  centralized, unit-testable, and decoupled from HTTP transport concerns.
 
 ### II. Exact Monetary Precision (NON-NEGOTIABLE)
 
@@ -108,6 +105,12 @@ explicit, verifiable contract before implementation or modification.
   Jakarta validation constraints, expected HTTP status codes (`200`, `201`, `204`, `400`, `401`,
   `403`, `404`, `409`), standardized `ErrorResponse(status, message, timestamp)` error mapping via
   `GlobalExceptionHandler`, and authentication/authorization rules.
+- **Standard HTTP Status Codes & Prohibition on Raw UI Text**: Controllers MUST NOT return raw
+  `text/plain` UI notification messages (such as `ResponseEntity.ok("... deleted successfully")`);
+  localized user-facing copy is strictly the Client's responsibility. Successful `DELETE`
+  operations MUST return empty-body `204 No Content` (`ResponseEntity<Void>` /
+  `ResponseEntity.noContent().build()`), and newly introduced `POST` endpoints that create a new
+  resource MUST return `201 Created`.
 - All endpoints MUST be accurately reflected in SpringDoc OpenAPI (`/v3/api-docs`,
   `OpenApiConfig`) with JWT `bearerAuth` security metadata. Breaking contract changes to `/api/v1`
   endpoints MUST NOT be introduced without explicit API versioning or documented migration.
@@ -156,7 +159,7 @@ architectural change is explicitly justified and approved:
   - Soft-delete flags (`deleted = false`) MUST be enforced consistently across all read queries for
     `users`, `user_addresses`, `categories`, and `products`.
 - **Caching & Ephemeral State**: Redis 7 via `RedisCacheManager` (`products`, `categories`,
-  `stocks` caches with explicit `@CacheEvict` on mutations) and `RedisTemplate<String, Object>`
+  `stocks` caches with explicit `@CacheEvict` on mutations) and typed `RedisTemplate<String, CartItem>`
   (`cart:{userId}` hash entries with explicit TTL).
 - **Asynchronous Messaging & Scheduling**: Apache Kafka (`payment.requests`, `payment.results`)
   integrated via the transactional `outbox_messages` table and Spring `@Scheduled` workers
@@ -175,20 +178,25 @@ architectural change is explicitly justified and approved:
 - **Build & Test Gate**: `./mvnw test` MUST succeed with zero failing or skipped critical-path
   tests before any pull request is merged.
 - **Code Review Checklist**: Reviewers MUST reject changes that:
-  1. Expose JPA entities in controller signatures or bypass `@Valid` DTO validation.
-  2. Introduce `float` or `double` in any pricing, cart, order, or payment calculation.
-  3. Mutate stock or payment state outside `@Transactional` boundaries, without concurrency guards,
+  1. Expose JPA entities in controller signatures, place parameter normalization/business logic in
+     controllers, or bypass `@Valid` DTO validation.
+  2. Return raw `text/plain` UI confirmation messages from controllers, return non-`204` responses
+     on new/updated `DELETE` endpoints, or omit `201 Created` on newly created resource `POST`
+     endpoints.
+  3. Introduce `float` or `double` in any pricing, cart, order, or payment calculation.
+  4. Mutate stock or payment state outside `@Transactional` boundaries, without concurrency guards,
      or without idempotency protection.
-  4. Log or return PII, tokens, credentials, or raw exception internals.
-  5. Alter database schema without a matching Flyway migration verified against
+  5. Log or return PII, tokens, credentials, or raw exception internals.
+  6. Alter database schema without a matching Flyway migration verified against
      `spring.jpa.hibernate.ddl-auto=validate`.
-  6. Omit automated tests for affected pricing, inventory, order state machine, payment, or
+  7. Omit automated tests for affected pricing, inventory, order state machine, payment, or
      auth/authorization rules.
 - **Legacy Deviation Remediation**: Pre-existing codebase deviations from this constitution (such
-  as `double` pricing in `CartItem`/`CartResponse`/`CartService`, PII in exception/log messages,
-  direct `UserRepository` lookups in controllers, missing `@Valid` annotations, or sparse test
-  coverage) MUST NOT be copied into new code. Whenever an existing module with a known deviation is
-  modified, the change MUST remediate the touched deviation or record a tracked follow-up task.
+  as raw `text/plain` responses in legacy `AuthController#register` / `AuthController#logout` /
+  `AuthController#adminDashboard`, raw payload logging in `PaymentConsumer`, or incomplete automated
+  test coverage for order state machine, payment/outbox, and stock concurrency flows) MUST NOT be
+  copied into new code. Whenever an existing module with a known deviation is modified, the change
+  MUST remediate the touched deviation or record a tracked follow-up task.
 
 ## Governance
 
@@ -205,4 +213,4 @@ architectural change is explicitly justified and approved:
   document. Temporary exceptions MUST be documented with explicit rationale, blast-radius bounds,
   and a remediation plan before merge.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
+**Version**: 1.1.1 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-08
