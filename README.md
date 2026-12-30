@@ -12,7 +12,7 @@ A production-oriented e-commerce backend built with Java 17 and Spring Boot 4 fo
 - **Caching & Cart:** Redis 7 (`RedisCacheManager` for `products` / `categories` / `stocks` caches; typed `RedisTemplate<String, CartItem>` for per-user cart storage with 7-day TTL)
 - **Async Messaging:** Apache Kafka (`payment.requests`, `payment.results`) + **Transactional Outbox** (`outbox_messages` & `MessageRelayService`) + scheduled timeout cancellation (`AutoCancellService`)
 - **API Docs & Error Handling:** SpringDoc OpenAPI `3.0.3` (`/swagger-ui.html`, `/v3/api-docs`), centralized `GlobalExceptionHandler` (`ErrorResponse`)
-- **Testing:** JUnit 5, Mockito, Spring Boot `@WebMvcTest` / MockMvc (**149 automated unit & WebMvc tests**)
+- **Testing:** JUnit 5, Mockito, Spring Boot `@WebMvcTest` / MockMvc (**174 automated unit & WebMvc tests**)
 
 ---
 
@@ -38,10 +38,11 @@ All core backend domain modules are implemented and operational:
 The **core backend modules in this repository are already complete**, and the existing architecture/planning documents (`spring-boot-ecommerce-intern-project.md`, `react-client-plan.md`, `react-client-plan-en.md`) are preserved as-is.
 
 - **Brownfield Rule:** Existing working backend modules (Cart, Address, Order, Payment, Stock, Admin, etc.) are not rewritten or re-documented from scratch. Changes are applied incrementally only where React Client integration or cross-repo analysis (`analyze`) requires API contract alignment, security/RBAC hardening, or bug fixes.
-- **Governance & Contract Alignment:** Vertical slices aligned with the React Client are tracked under `.specify/` and `specs/`:
-  - **Constitution:** [.specify/memory/constitution.md](.specify/memory/constitution.md) (`v1.0.1` — DTO boundary, `BigDecimal` precision, transactional/idempotent flows, zero PII logging, mandatory tests)
-  - **Phase 1 — Auth & RBAC:** [specs/001-auth-rbac/](specs/001-auth-rbac/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
-  - **Phase 2 — Product Catalog & Detail (2.1–2.5):** [specs/002-product-catalog/](specs/002-product-catalog/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+- **Governance & Spec-Per-Implementation Policy:** Every feature implementation aligned with the React Client follows strict 1-to-1 mapping (**1 Feature Implementation = 1 Branch = 1 Focused Spec Folder = 1 PR**) under `.specify/` and `specs/`:
+  - **Constitution:** [.specify/memory/constitution.md](.specify/memory/constitution.md) (`v1.1.1` — Thin Controller, zero Repository in controllers, `204 No Content` on DELETE, DTO boundary, `BigDecimal` precision, transactional/idempotent flows, zero PII logging, mandatory tests)
+  - **Phase 1 Baseline — Auth & RBAC:** [specs/001-auth-rbac/](specs/001-auth-rbac/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+  - **Phase 2 Baseline — Product Catalog & Detail (2.1–2.5):** [specs/002-product-catalog/](specs/002-product-catalog/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+  - **Phase 3.1 — Cart Page Support (`003-cart-page`):** [specs/003-cart-page/](specs/003-cart-page/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
 
 ---
 
@@ -82,7 +83,7 @@ cp .env.example .env
 # Clean compile (main + test sources)
 ./mvnw clean test-compile
 
-# Run all unit & WebMvc tests (no external DB required — 149 tests)
+# Run all unit & WebMvc tests (no external DB required — 174 tests)
 ./mvnw test -Dtest='!EcommerceApplicationTests'
 
 # Run full test suite (requires PostgreSQL, Redis, and Kafka running)

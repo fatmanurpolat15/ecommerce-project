@@ -47,6 +47,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = {ProductController.class, CartController.class, AuthController.class})
@@ -116,8 +117,8 @@ class GlobalExceptionHandlerTest {
     @WithMockUser(username = "customer@example.com", roles = "CUSTOMER")
     @DisplayName("InsufficientStockException returns 400 Bad Request ErrorResponse")
     void insufficientStock_returns400ErrorResponse() throws Exception {
-        doThrow(new InsufficientStockException("Product is out of stock"))
-                .when(cartService).addItem(anyString(), any(AddToCartRequest.class));
+        when(cartService.addItem(anyString(), any(AddToCartRequest.class)))
+                .thenThrow(new InsufficientStockException("Product is out of stock"));
 
         mockMvc.perform(post("/api/v1/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -134,8 +135,8 @@ class GlobalExceptionHandlerTest {
     @WithMockUser(username = "customer@example.com", roles = "CUSTOMER")
     @DisplayName("CartQuantityLimitException returns 400 Bad Request ErrorResponse")
     void cartQuantityLimit_returns400ErrorResponse() throws Exception {
-        doThrow(new CartQuantityLimitException("Maximum 10 items per product allowed in cart"))
-                .when(cartService).addItem(anyString(), any(AddToCartRequest.class));
+        when(cartService.addItem(anyString(), any(AddToCartRequest.class)))
+                .thenThrow(new CartQuantityLimitException("Maximum 10 items per product allowed in cart"));
 
         mockMvc.perform(post("/api/v1/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -150,11 +151,31 @@ class GlobalExceptionHandlerTest {
 
     @Test
     @WithMockUser(username = "customer@example.com", roles = "CUSTOMER")
+    @DisplayName("CartService.updateQuantity exceptions map to standardized 404/400 ErrorResponse")
+    void updateCartQuantity_exceptionsMapToErrorResponse() throws Exception {
+        when(cartService.updateQuantity(anyString(), any(Long.class), anyInt()))
+                .thenThrow(new ProductNotFoundException("Product not found in cart"));
+
+        mockMvc.perform(put("/api/v1/cart/items/99").param("quantity", "2"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Product not found in cart"))
+                .andExpect(jsonPath("$.timestamp").exists());
+
+        mockMvc.perform(put("/api/v1/cart/items/99"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Missing required parameter: quantity"))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @WithMockUser(username = "customer@example.com", roles = "CUSTOMER")
     @DisplayName("Generic IllegalArgumentException falls through to sanitized 500 without leaking raw message")
     void illegalArgument_fallsThroughToSanitized500() throws Exception {
         String sensitiveInternalDetail = "internal-secret-sql-param-leak";
-        doThrow(new IllegalArgumentException(sensitiveInternalDetail))
-                .when(cartService).addItem(anyString(), any(AddToCartRequest.class));
+        when(cartService.addItem(anyString(), any(AddToCartRequest.class)))
+                .thenThrow(new IllegalArgumentException(sensitiveInternalDetail));
 
         MvcResult result = mockMvc.perform(post("/api/v1/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)

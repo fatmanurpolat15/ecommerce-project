@@ -135,6 +135,12 @@ class RbacAuthorizationTest {
                 .andExpect(jsonPath("$.timestamp").exists());
 
         mockMvc.perform(get("/api/v1/cart")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+        mockMvc.perform(put("/api/v1/cart/items/1").param("quantity", "2"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+        mockMvc.perform(delete("/api/v1/cart/items/1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
         mockMvc.perform(get("/api/v1/orders")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
         mockMvc.perform(get("/api/v1/addresses")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
         mockMvc.perform(get("/api/v1/admin/payments")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
@@ -166,7 +172,7 @@ class RbacAuthorizationTest {
         when(authService.getCurrentUser("customer@example.com"))
                 .thenReturn(new UserResponse(10L, "customer@example.com", "Customer", Role.CUSTOMER));
         when(cartService.getCart("customer@example.com"))
-                .thenReturn(new CartResponse(Map.of(), new BigDecimal("0.00")));
+                .thenReturn(new CartResponse(Map.of(), new BigDecimal("0.00"), new BigDecimal("0.00"), "TRY", 0));
         when(orderService.getOrders("customer@example.com")).thenReturn(List.of());
         when(addressService.getAddresses("customer@example.com")).thenReturn(List.of());
 
@@ -302,6 +308,14 @@ class RbacAuthorizationTest {
                         .content("""
                                 { "productId": 1, "quantity": 1 }
                                 """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(put("/api/v1/cart/items/1").param("quantity", "2"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(delete("/api/v1/cart/items/1"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 

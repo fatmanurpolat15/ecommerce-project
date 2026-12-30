@@ -3,6 +3,7 @@ package com.fatmanur.ecommerce.cart.service;
 import com.fatmanur.ecommerce.auth.exception.UserNotFoundException;
 import com.fatmanur.ecommerce.cart.dto.AddToCartRequest;
 import com.fatmanur.ecommerce.cart.dto.CartItem;
+import com.fatmanur.ecommerce.cart.dto.CartItemResponse;
 import com.fatmanur.ecommerce.cart.dto.CartResponse;
 import com.fatmanur.ecommerce.cart.exception.CartQuantityLimitException;
 import com.fatmanur.ecommerce.product.entity.Product;
@@ -19,8 +20,13 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -36,6 +42,8 @@ public class CartService {
     private static final int MAX_ITEM_QUANTITY = 10;
     private static final int PRICE_SCALE = 2;
     private static final RoundingMode PRICE_ROUNDING = RoundingMode.HALF_UP;
+    private static final String DEFAULT_CURRENCY = "TRY";
+    private static final BigDecimal ZERO_SCALED = BigDecimal.ZERO.setScale(PRICE_SCALE, PRICE_ROUNDING);
 
     public CartResponse getCart(String userEmail) {
         return getCart(resolveUserId(userEmail));
@@ -44,43 +52,99 @@ public class CartService {
     public CartResponse getCart(Long userId) {
         String key = CART_PREFIX + userId;
         Map<Object, Object> entries = redisTemplate.opsForHash().entries(key);
-        Map<Long, CartItem> items = new LinkedHashMap<>();
-        BigDecimal totalPrice = BigDecimal.ZERO.setScale(PRICE_SCALE, PRICE_ROUNDING);
+        if (entries == null || entries.isEmpty()) {
+            return new CartResponse(Map.of(), ZERO_SCALED, ZERO_SCALED, DEFAULT_CURRENCY, 0);
+        }
 
-        for (Map.Entry<Object, Object> entry : entries.entrySet()) {
-            CartItem cartItem = toCartItem(entry.getValue());
+        List<CartItem> parsedItems = new ArrayList<>();
+        for (Object rawValue : entries.values()) {
+            CartItem cartItem = toCartItem(rawValue);
             if (cartItem != null) {
-                Product product = productRepository.findByIdAndDeletedFalse(cartItem.productId())
-                        .orElse(null);
-
-                if (product != null && product.isActive()) {
-                    BigDecimal unitPrice = product.getPrice().setScale(PRICE_SCALE, PRICE_ROUNDING);
-                    CartItem displayItem = new CartItem(
-                            cartItem.productId(),
-                            product.getName(),
-                            unitPrice,
-                            cartItem.quantity()
-                    );
-                    items.put(cartItem.productId(), displayItem);
-                    BigDecimal lineTotal = unitPrice
-                            .multiply(BigDecimal.valueOf(cartItem.quantity()))
-                            .setScale(PRICE_SCALE, PRICE_ROUNDING);
-                    totalPrice = totalPrice.add(lineTotal).setScale(PRICE_SCALE, PRICE_ROUNDING);
-                } else {
-                    redisTemplate.opsForHash().delete(key, cartItem.productId().toString());
-                }
+                parsedItems.add(cartItem);
             }
         }
 
-        redisTemplate.expire(key, CART_TTL);
-        return new CartResponse(items, totalPrice);
+        if (parsedItems.isEmpty()) {
+            return new CartResponse(Map.of(), ZERO_SCALED, ZERO_SCALED, DEFAULT_CURRENCY, 0);
+        }
+
+        List<Long> productIds = parsedItems.stream()
+                .map(CartItem::productId)
+                .distinct()
+                .toList();
+
+        Map<Long, Product> productsById = productRepository.findByIdInAndDeletedFalse(productIds)
+                .stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> b));
+
+        Map<Long, Integer> stockByProductId = productsById.isEmpty()
+                ? Map.of()
+                : inventoryRepository.findByProductIdIn(productsById.keySet())
+                        .stream()
+                        .filter(inv -> inv.getProduct() != null && inv.getProduct().getId() != null)
+                        .collect(Collectors.toMap(
+                                inv -> inv.getProduct().getId(),
+                                Inventory::getAvailableQuantity,
+                                (a, b) -> b
+                        ));
+
+        Map<Long, CartItemResponse> items = new LinkedHashMap<>();
+        BigDecimal subtotal = ZERO_SCALED;
+        int totalItemCount = 0;
+
+        for (CartItem cartItem : parsedItems) {
+            Product product = productsById.get(cartItem.productId());
+            if (product == null) {
+                redisTemplate.opsForHash().delete(key, cartItem.productId().toString());
+                continue;
+            }
+
+            BigDecimal unitPrice = product.getPrice().setScale(PRICE_SCALE, PRICE_ROUNDING);
+            BigDecimal lineTotal = unitPrice
+                    .multiply(BigDecimal.valueOf(cartItem.quantity()))
+                    .setScale(PRICE_SCALE, PRICE_ROUNDING);
+            String itemCurrency = (product.getCurrency() != null && !product.getCurrency().isBlank())
+                    ? product.getCurrency().trim()
+                    : DEFAULT_CURRENCY;
+            String categoryName = product.getCategory() != null && product.getCategory().getName() != null
+                    ? product.getCategory().getName()
+                    : "";
+            int availableQuantity = stockByProductId.getOrDefault(product.getId(), 0);
+
+            CartItemResponse itemResponse = new CartItemResponse(
+                    product.getId(),
+                    product.getName(),
+                    unitPrice,
+                    cartItem.quantity(),
+                    lineTotal,
+                    product.getImageUrl(),
+                    categoryName,
+                    itemCurrency,
+                    availableQuantity,
+                    product.isActive()
+            );
+
+            items.put(product.getId(), itemResponse);
+            subtotal = subtotal.add(lineTotal).setScale(PRICE_SCALE, PRICE_ROUNDING);
+            totalItemCount += cartItem.quantity();
+        }
+
+        String cartCurrency = items.isEmpty()
+                ? DEFAULT_CURRENCY
+                : items.values().iterator().next().currency();
+
+        if (!items.isEmpty()) {
+            redisTemplate.expire(key, CART_TTL);
+        }
+
+        return new CartResponse(items, subtotal, subtotal, cartCurrency, totalItemCount);
     }
 
-    public void addItem(String userEmail, AddToCartRequest request) {
-        addItem(resolveUserId(userEmail), request);
+    public CartResponse addItem(String userEmail, AddToCartRequest request) {
+        return addItem(resolveUserId(userEmail), request);
     }
 
-    public void addItem(Long userId, AddToCartRequest request) {
+    public CartResponse addItem(Long userId, AddToCartRequest request) {
         Product product = productRepository.findByIdAndDeletedFalse(request.productId())
                 .filter(Product::isActive)
                 .orElseThrow(() -> new ProductNotFoundException("Product not found"));
@@ -111,13 +175,14 @@ public class CartService {
 
         redisTemplate.opsForHash().put(key, product.getId().toString(), authoritativeItem);
         redisTemplate.expire(key, CART_TTL);
+        return getCart(userId);
     }
 
-    public void updateQuantity(String userEmail, Long productId, int quantity) {
-        updateQuantity(resolveUserId(userEmail), productId, quantity);
+    public CartResponse updateQuantity(String userEmail, Long productId, int quantity) {
+        return updateQuantity(resolveUserId(userEmail), productId, quantity);
     }
 
-    public void updateQuantity(Long userId, Long productId, int quantity) {
+    public CartResponse updateQuantity(Long userId, Long productId, int quantity) {
         if (quantity < 1 || quantity > MAX_ITEM_QUANTITY) {
             throw new CartQuantityLimitException("Quantity must be between 1 and " + MAX_ITEM_QUANTITY);
         }
@@ -135,17 +200,20 @@ public class CartService {
         }
 
         String key = CART_PREFIX + userId;
-        CartItem item = toCartItem(redisTemplate.opsForHash().get(key, productId.toString()));
-        if (item != null) {
-            CartItem updated = new CartItem(
-                    product.getId(),
-                    product.getName(),
-                    product.getPrice().setScale(PRICE_SCALE, PRICE_ROUNDING),
-                    quantity
-            );
-            redisTemplate.opsForHash().put(key, product.getId().toString(), updated);
-            redisTemplate.expire(key, CART_TTL);
+        CartItem existingItem = toCartItem(redisTemplate.opsForHash().get(key, productId.toString()));
+        if (existingItem == null) {
+            throw new ProductNotFoundException("Product not found in cart");
         }
+
+        CartItem updated = new CartItem(
+                product.getId(),
+                product.getName(),
+                product.getPrice().setScale(PRICE_SCALE, PRICE_ROUNDING),
+                quantity
+        );
+        redisTemplate.opsForHash().put(key, product.getId().toString(), updated);
+        redisTemplate.expire(key, CART_TTL);
+        return getCart(userId);
     }
 
     public void removeItem(String userEmail, Long productId) {
@@ -163,7 +231,8 @@ public class CartService {
     }
 
     private Long resolveUserId(String email) {
-        return userRepository.findByEmailAndDeletedFalse(email)
+        String normalizedEmail = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+        return userRepository.findByEmailAndDeletedFalse(normalizedEmail)
                 .orElseThrow(() -> new UserNotFoundException("User not found"))
                 .getId();
     }
