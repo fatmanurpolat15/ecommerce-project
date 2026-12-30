@@ -25,18 +25,16 @@ public class CartController {
     }
 
     @PostMapping("/items")
-    public ResponseEntity<Void> addItem(@AuthenticationPrincipal UserDetails user,
-                                        @Valid @RequestBody AddToCartRequest request) {
-        cartService.addItem(user.getUsername(), request);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<CartResponse> addItem(@AuthenticationPrincipal UserDetails user,
+                                                @Valid @RequestBody AddToCartRequest request) {
+        return ResponseEntity.ok(cartService.addItem(user.getUsername(), request));
     }
 
     @PutMapping("/items/{productId}")
-    public ResponseEntity<Void> updateQuantity(@AuthenticationPrincipal UserDetails user,
-                                               @PathVariable Long productId,
-                                               @RequestParam int quantity) {
-        cartService.updateQuantity(user.getUsername(), productId, quantity);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<CartResponse> updateQuantity(@AuthenticationPrincipal UserDetails user,
+                                                       @PathVariable Long productId,
+                                                       @RequestParam int quantity) {
+        return ResponseEntity.ok(cartService.updateQuantity(user.getUsername(), productId, quantity));
     }
 
     @DeleteMapping("/items/{productId}")

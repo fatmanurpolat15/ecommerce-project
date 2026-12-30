@@ -1,7 +1,7 @@
 package com.fatmanur.ecommerce.order.service;
 
 import com.fatmanur.ecommerce.auth.exception.UserNotFoundException;
-import com.fatmanur.ecommerce.cart.dto.CartItem;
+import com.fatmanur.ecommerce.cart.dto.CartItemResponse;
 import com.fatmanur.ecommerce.cart.dto.CartResponse;
 import com.fatmanur.ecommerce.cart.service.CartService;
 import com.fatmanur.ecommerce.order.dto.OrderResponse;
@@ -84,8 +84,13 @@ public class OrderService {
             throw new ProductNotFoundException("Cart is empty");
         }
 
-        for (var entry : cart.items().entrySet()) {
-            CartItem cartItem = entry.getValue();
+        for (CartItemResponse cartItem : cart.items().values()) {
+            if (!cartItem.active()) {
+                throw new ProductNotFoundException("Product is no longer available");
+            }
+        }
+
+        for (CartItemResponse cartItem : cart.items().values()) {
             stockService.reserveStock(cartItem.productId(), cartItem.quantity());
         }
 
@@ -98,9 +103,9 @@ public class OrderService {
                 .paymentDeadline(LocalDateTime.now().plusMinutes(paymentWindowMinutes))
                 .build();
 
-        for (var entry : cart.items().entrySet()) {
-            CartItem cartItem = entry.getValue();
+        for (CartItemResponse cartItem : cart.items().values()) {
             Product product = productRepository.findByIdAndDeletedFalse(cartItem.productId())
+                    .filter(Product::isActive)
                     .orElseThrow(() -> new ProductNotFoundException("Product not found"));
 
             OrderItem orderItem = OrderItem.builder()
